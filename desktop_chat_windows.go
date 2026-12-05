@@ -926,5 +926,10 @@ func paintComposerFooterOffset(dc uintptr, dx, dy int) {
 			clr = warning
 		}
 	}
+	if guiNode != nil {
+		if storage := guiNode.storageStatus(); storage != "" {
+			hint, clr, font = storage, warning, guiTiny
+		}
+	}
 	label(dc, hint, x+24, top+11, w-156, 24, clr, font)
 }

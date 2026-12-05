@@ -90,8 +90,8 @@ type Config struct {
 	Peers         map[string]Peer      `json:"peers"`
 	Trust         map[string]bool      `json:"trust"`
 	Clients       map[string]WebClient `json:"clients"`
-	Tasks         map[string]*Task     `json:"tasks"`
-	Shares        map[string]*Share    `json:"shares"`
+	Tasks         map[string]*Task     `json:"tasks,omitempty"`
+	Shares        map[string]*Share    `json:"shares,omitempty"`
 }
 type Route struct {
 	ID   string   `json:"id"`
@@ -109,6 +109,10 @@ type Device struct {
 type Node struct {
 	mu                                              sync.Mutex
 	saveMu                                          sync.Mutex
+	store                                           *stateStore
+	stateLock                                       *os.File
+	storageError                                    string
+	storageClosed                                   bool
 	cfg                                             Config
 	dir, id, admin, code, addr, localAddr, webToken string
 	key                                             *ecdsa.PrivateKey
@@ -152,12 +156,19 @@ func NewNode(dir, name, save string) (*Node, error) {
 		return nil, e
 	}
 	n := &Node{dir: dir, admin: rid(32), code: sixCode(), webToken: rid(24), links: map[string]*Link{}, nearby: map[string]Peer{}, busy: map[string]bool{}, locks: map[string]*sync.Mutex{}, webSeen: map[string]time.Time{}, stop: make(chan struct{}), connecting: map[string]bool{}, codeAttempts: map[string]int{}, attemptTime: time.Now()}
-	raw, e := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if e == nil {
-		if e = json.Unmarshal(raw, &n.cfg); e != nil {
-			return nil, fmt.Errorf("配置损坏，请保留 settings.json 后联系修复: %w", e)
+	lock, e := lockStateDirectory(dir)
+	if e != nil {
+		return nil, e
+	}
+	n.stateLock = lock
+	ready := false
+	defer func() {
+		if !ready {
+			lock.Close()
 		}
-	} else if !os.IsNotExist(e) {
+	}()
+	n.store = &stateStore{dir: dir}
+	if n.cfg, e = n.store.load(); e != nil {
 		return nil, e
 	}
 	if n.cfg.Key == "" {
@@ -243,22 +254,43 @@ func NewNode(dir, name, save string) (*Node, error) {
 			t.Status = "paused"
 		}
 	}
-	return n, n.persist()
+	if e = n.persist(); e != nil {
+		return nil, e
+	}
+	ready = true
+	return n, nil
 }
-func (n *Node) persist() error {
+func (n *Node) persist() (err error) {
 	n.saveMu.Lock()
 	defer n.saveMu.Unlock()
+	if n.storageClosed {
+		return errors.New("节点已关闭，停止写入配置")
+	}
+	defer func() {
+		n.mu.Lock()
+		if err != nil {
+			n.storageError = "保存失败：" + err.Error()
+		} else {
+			n.storageError = ""
+		}
+		n.mu.Unlock()
+	}()
 	n.mu.Lock()
-	raw, e := json.MarshalIndent(n.cfg, "", " ")
+	settings := n.cfg
+	settings.Tasks, settings.Shares = nil, nil
+	raw, e := json.Marshal(diskSettings{stateVersion, settings})
+	history, he := json.Marshal(diskHistory{stateVersion, n.id, n.cfg.Tasks, n.cfg.Shares})
 	n.mu.Unlock()
 	if e != nil {
 		return e
 	}
-	tmp := filepath.Join(n.dir, "settings.tmp")
-	if e = os.WriteFile(tmp, raw, 0600); e != nil {
-		return e
+	if he != nil {
+		return he
 	}
-	return os.Rename(tmp, filepath.Join(n.dir, "settings.json"))
+	if n.store == nil {
+		n.store = &stateStore{dir: n.dir}
+	}
+	return n.store.save(raw, history)
 }
 func (n *Node) name() string { n.mu.Lock(); defer n.mu.Unlock(); return n.cfg.Name }
 func (n *Node) taskLock(id string) *sync.Mutex {
@@ -288,6 +320,12 @@ func (n *Node) Close() {
 		}
 		n.wg.Wait()
 		n.persist()
+		n.saveMu.Lock()
+		n.storageClosed = true
+		if n.stateLock != nil {
+			n.stateLock.Close()
+		}
+		n.saveMu.Unlock()
 	})
 }
 func (n *Node) routesLocked() map[string]Route {

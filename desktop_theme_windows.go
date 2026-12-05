@@ -302,9 +302,17 @@ func updateContext() {
 	enabled(142, ok && d.Online && d.ID != guiNode.id && valid)
 	enabled(144, ok && d.ID == guiNode.id && valid)
 }
+
+var guiLastStorageStatus string
+
 func refreshGUI() {
 	if guiNode == nil || guiDragging || chatResizeActive {
 		return
+	}
+	if status := guiNode.storageStatus(); status != guiLastStorageStatus {
+		guiLastStorageStatus = status
+		invalidate(guiMain)
+		invalidate(guiComposerFooter)
 	}
 	snapshot := guiNode.snapshot(true, WebClient{})
 	if guiReadSnapshot != nil {
@@ -566,6 +574,9 @@ func paintScene(dc uintptr) {
 		label(dc, "后台运行", x+24, 519, right-48, 22, ink, fontSize(13, 600))
 	}
 	status := text(guiControls[190])
+	if storage := guiNode.storageStatus(); storage != "" {
+		status = storage
+	}
 	if status == "" {
 		status = guiNode.name() + "已就绪"
 	}

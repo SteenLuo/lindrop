@@ -9,6 +9,16 @@
 # Local configuration, identities, sessions and diagnostics
 settings.json
 settings.tmp
+settings.json.bak
+history.json
+history.json.bak
+state.lock
+settings-legacy-*.json
+settings.json*-corrupt-*.json
+history.json*-corrupt-*.json
+.settings.json*.tmp
+.history.json*.tmp
+.settings-legacy-*.tmp
 phone.bmp
 control.json
 current-node.json
