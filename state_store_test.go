@@ -187,6 +187,31 @@ func TestStateMissingPrimaryAndLegacyTemporaryRecovery(t *testing.T) {
 	}
 }
 
+func TestStateLegacyIdentityRecoveryKeepsNewerHistory(t *testing.T) {
+	for _, source := range []string{"settings.json.bak", "settings.tmp"} {
+		t.Run(source, func(t *testing.T) {
+			n, dir := stateFixture(t)
+			legacy, _ := json.Marshal(n.cfg)
+			n.cfg.Tasks["newer"] = &Task{ID: "newer", Status: "done"}
+			if err := n.persist(); err != nil {
+				t.Fatal(err)
+			}
+			n.Close()
+			stateWrite(t, dir, "settings.json", make([]byte, 100))
+			stateWrite(t, dir, "settings.json.bak", make([]byte, 100))
+			stateWrite(t, dir, source, legacy)
+			r, err := NewNode(dir, "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			if r.id != n.id || r.cfg.Tasks["newer"] == nil {
+				t.Fatal("legacy identity recovery discarded newer independent history")
+			}
+		})
+	}
+}
+
 func TestStateHistoryOwnerAndNullRecordsValidation(t *testing.T) {
 	n, dir := stateFixture(t)
 	n.Close()

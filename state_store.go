@@ -37,6 +37,7 @@ type stateStore struct {
 	dir                     string
 	settingsRaw, historyRaw []byte
 	legacy                  bool
+	recoveredSettings       bool
 	notice                  string
 	// Per-store injection point for disk failures and process interruption tests.
 	fault func(stage, path string) error
@@ -132,6 +133,9 @@ func (s *stateStore) readProtected(name string, validate func([]byte) error, leg
 			continue
 		}
 		if candidate != name {
+			if name == "settings.json" {
+				s.recoveredSettings = true
+			}
 			s.addNotice(name + " 已从 " + candidate + " 恢复；损坏原件将保留")
 		}
 		return raw, nil
@@ -170,6 +174,18 @@ func (s *stateStore) load() (Config, error) {
 		// archive is never replaced by future saves; it is not the live backup.
 		if err = s.archive("settings-legacy", raw); err != nil {
 			return Config{}, err
+		}
+		// An old temporary/backup file can recover the identity even after
+		// migration. Its embedded history may be much older than history.json.
+		// Only a valid legacy PRIMARY is authoritative for a first migration.
+		if s.recoveredSettings {
+			h, he := s.readProtected("history.json", func(b []byte) error { _, e := decodeHistory(b, settingsOwner(d)); return e }, false)
+			if he == nil {
+				history, _ := decodeHistory(h, settingsOwner(d))
+				d.Tasks, d.Shares = history.Tasks, history.Shares
+			} else if !os.IsNotExist(he) {
+				return Config{}, fmt.Errorf("设备身份可恢复，但%s", he)
+			}
 		}
 		return d.Config, nil
 	}
