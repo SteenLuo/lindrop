@@ -53,6 +53,7 @@ async function refresh(force){
 }
 var statuses={preparing:'准备中',verifying:'校验中',waiting:'等待对方接收',waiting_remote:'等待对方接收',receiving:'接收中',sending:'发送中',paused:'已暂停',queued:'等待继续',done:'已送达',rejected:'已拒绝',browser:'待下载',waiting_browser:'待下载'};
 function messageTime(t){var d=new Date(t.created*1000),today=new Date();return (d.toDateString()===today.toDateString()?'':(d.getMonth()+1)+'月'+d.getDate()+'日 ')+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+function transferTime(t){var d=new Date(t.created*1000);if(!(t.created>0)||!Number.isFinite(d.getTime()))return '';var pad=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
 function conversation(){return (state.tasks||[]).filter(function(t){return peerFor(t)===target}).sort(function(a,b){var n=(a.createdOrder||a.created*1e9)-(b.createdOrder||b.created*1e9);return n||a.id.localeCompare(b.id)})}
 function textFold(s){var chars=Array.from(s),lines=s.split(/\r?\n/);return {long:chars.length>240||lines.length>7,preview:chars.slice(0,240).join('')}}
 function renderMessages(switching,anchor){
@@ -90,6 +91,7 @@ function renderMessages(switching,anchor){
     bubble.appendChild(media);
    }else{var glyph=document.createElement('span');glyph.className='file-glyph '+(t.folder?'folder':'document');glyph.setAttribute('aria-hidden','true');bubble.appendChild(glyph)}
    var title=document.createElement('strong');title.className='file-name';title.textContent=t.title;var info=document.createElement('small');info.textContent=size(t.total)+(t.status==='done'?'':' · '+(statuses[t.status]||t.status));bubble.appendChild(title);bubble.appendChild(info);
+   var stamp=transferTime(t);if(stamp){var sentTime=document.createElement('time');sentTime.className='transfer-time';sentTime.dateTime=new Date(t.created*1000).toISOString();sentTime.textContent=stamp;sentTime.title=sent?'发起传输的时间':'本机收到传输请求的时间';bubble.appendChild(sentTime)}
    if(!sent&&t.direction==='web'){var download=document.createElement('a');download.className='download';download.href='/api/download?inbox='+encodeURIComponent(t.id);download.textContent='下载';download.onclick=function(){toast('请在浏览器下载列表查看文件')};bubble.appendChild(download)}
   }
   row.appendChild(bubble);

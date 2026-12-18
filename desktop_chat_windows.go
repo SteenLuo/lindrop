@@ -559,9 +559,11 @@ func paintChatItem(dc uintptr, t Task, x, y, width, index int) {
 		}
 		return
 	} else if paintChatMedia(dc, t, b) {
-		if b.Last && t.Status != "done" {
-			rightLabel(dc, chatMediaTransferStatus(t), chatTextStatusRect(t, b, x+width, false), muted, guiTiny)
+		status := ""
+		if t.Status != "done" {
+			status = chatMediaTransferStatus(t)
 		}
+		paintChatFileTime(dc, t, b, x, width, status)
 		return
 	} else {
 		rounded(dc, rct(b.X+16, b.Y+15, 36, 40), tint, tint, 8)
@@ -622,6 +624,44 @@ func paintChatItem(dc uintptr, t Task, x, y, width, index int) {
 		label(dc, status, b.X+16, b.Y+b.H-30, b.W-32, 20, muted, guiTiny)
 	} else {
 		rightLabel(dc, status, rct(b.X+176, b.Y+b.H-30, b.W-192, 20), muted, guiTiny)
+	}
+	paintChatFileTime(dc, t, b, x, width, "")
+}
+
+// Use the existing footer space so adding a date does not move actions or
+// change the conversation's scroll geometry. Media progress shares this line.
+func paintChatFileTime(dc uintptr, t Task, b chatBubble, x, width int, status string) {
+	if !b.Last || t.Kind == "text" {
+		return
+	}
+	stamp := ""
+	if t.Created > 0 {
+		stamp = time.Unix(t.Created, 0).Local().Format("2006-01-02 15:04:05")
+	}
+	if status != "" {
+		if stamp != "" {
+			stamp += " · "
+		}
+		stamp += status
+	}
+	if stamp == "" {
+		return
+	}
+	left, right := b.X, x+width-16
+	if t.Direction == "out" {
+		right = b.X + b.W
+		left = right - 400
+		if left < x+16 {
+			left = x + 16
+		}
+	} else if right > left+400 {
+		right = left + 400
+	}
+	r := rct(left, b.Y+b.H+2, right-left, 20)
+	if t.Direction == "out" {
+		rightLabel(dc, stamp, r, muted, guiTiny)
+	} else {
+		label(dc, stamp, left, b.Y+b.H+2, right-left, 20, muted, guiTiny)
 	}
 }
 
