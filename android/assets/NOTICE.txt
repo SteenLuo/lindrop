@@ -1,0 +1,2 @@
+LinDrop Android uses ZXing Core 3.5.3 (https://github.com/zxing/zxing), licensed under Apache License 2.0.
+Copyright ZXing authors. See LICENSE-ZXing.txt.

@@ -1,0 +1,5 @@
+/build/
+*.apk
+*.jks
+*.p12
+!/src/io/github/steenluo/lindrop/
