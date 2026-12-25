@@ -1,0 +1,91 @@
+name: iOS build
+
+on:
+  push:
+    branches: ['ios/**']
+  pull_request:
+    paths: ['ios/**', '*.go', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Prepare Xcode builds
+        run: |
+          xcodebuild -version
+          if ! command -v xcodegen >/dev/null; then HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen; fi
+          bash ios/prepare.sh iphoneos
+          bash ios/prepare.sh iphonesimulator
+      - name: Build for iPhone without signing
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/LinDrop.xcodeproj -scheme LinDrop -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath ios/build/device \
+            CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/ios-device.log"
+          ditto -c -k --keepParent ios/build/device/Build/Products/Release-iphoneos/LinDrop.app \
+            "$RUNNER_TEMP/LinDrop-iOS-1.0.0-unsigned-app.zip"
+      - name: Store the unsigned build
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinDrop-iOS-device-build
+          path: ${{ runner.temp }}/LinDrop-iOS-1.0.0-unsigned-app.zip
+          if-no-files-found: error
+      - name: Boot iPhone simulator and verify direct transfer
+        run: |
+          set -euo pipefail
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; print(next(d["udid"] for devices in reversed(list(data.values())) for d in devices if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$simulator"
+          fixture="$RUNNER_TEMP/lindrop-ios-fixture"
+          mkdir -p "$fixture"
+          cp ios/Tests/fixture.go.txt ios_ci_darwin_test.go
+          go test -mod=vendor -c -o "$fixture/fixture.test" .
+          rm ios_ci_darwin_test.go
+          LINDROP_IOS_FIXTURE_DIR="$fixture" "$fixture/fixture.test" -test.run '^TestIOSFixture$' > "$fixture.log" 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..40}; do
+            if [[ -f "$fixture/ready" ]]; then break; fi
+            if ! kill -0 "$fixture_pid" 2>/dev/null; then cat "$fixture.log"; exit 1; fi
+            sleep 0.25
+          done
+          test -f "$fixture/ready"
+          xcrun simctl bootstatus "$simulator" -b
+          xcodebuild -project ios/LinDrop.xcodeproj -scheme LinDrop -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator" -derivedDataPath ios/build/simulator \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/LinDropUITests.xcresult" \
+            test | tee "$RUNNER_TEMP/ios-simulator.log"
+          for attempt in {1..30}; do
+            if [[ -f "$fixture/verified" ]]; then break; fi
+            sleep 1
+          done
+          test -f "$fixture/verified"
+          container=$(xcrun simctl get_app_container "$simulator" io.github.steenluo.lindrop.ios data)
+          cmp "$fixture/fixture.bin" "$container/Documents/收到的文件/fixture.bin"
+          ditto -c -k --keepParent ios/build/simulator/Build/Products/Debug-iphonesimulator/LinDrop.app \
+            "$RUNNER_TEMP/LinDrop-iOS-1.0.0-simulator.zip"
+      - name: Store the simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinDrop-iOS-simulator-build
+          path: ${{ runner.temp }}/LinDrop-iOS-1.0.0-simulator.zip
+          if-no-files-found: error
+      - name: Store verification logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LinDrop-iOS-verification
+          path: |
+            ${{ runner.temp }}/ios-device.log
+            ${{ runner.temp }}/ios-simulator.log
+            ${{ runner.temp }}/lindrop-ios-fixture.log
+            ${{ runner.temp }}/LinDropUITests.xcresult

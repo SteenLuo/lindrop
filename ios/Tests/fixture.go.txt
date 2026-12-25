@@ -1,0 +1,54 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestIOSFixture(t *testing.T) {
+	dir := os.Getenv("LINDROP_IOS_FIXTURE_DIR")
+	if dir == "" {
+		t.Skip("isolated iOS fixture")
+	}
+	n, err := NewNode(filepath.Join(dir, "state"), "LinDrop Fixture", filepath.Join(dir, "received"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	if err := n.Start("127.0.0.1", 18776); err != nil || n.addr != "127.0.0.1:18776" {
+		t.Fatalf("fixture listen: %s %v", n.addr, err)
+	}
+	file := filepath.Join(dir, "fixture.bin")
+	if err := os.WriteFile(file, []byte("Fixture file content sent directly to iPhone.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ready"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(8 * time.Minute)
+	sent := false
+	for time.Now().Before(deadline) {
+		n.mu.Lock()
+		var peer, received string
+		for id := range n.links { peer = id; break }
+		for id, task := range n.cfg.Tasks {
+			if task.Direction == "in" && task.Status == "done" && task.Kind == "text" { received = id; break }
+		}
+		n.mu.Unlock()
+		if !sent && peer != "" {
+			if _, err := n.SendText("Message from desktop fixture", peer); err != nil { t.Fatal(err) }
+			if _, err := n.Send([]string{file}, peer); err != nil { t.Fatal(err) }
+			sent = true
+		}
+		if received != "" {
+			text, err := n.readWebText(received, WebClient{}, true)
+			if err != nil || text != "Message from iPhone" { t.Fatalf("received %q: %v", text, err) }
+			if err := os.WriteFile(filepath.Join(dir, "verified"), []byte(text), 0600); err != nil { t.Fatal(err) }
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatal("no direct text from simulator")
+}
