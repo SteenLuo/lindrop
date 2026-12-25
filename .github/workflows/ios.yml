@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: lindrop-ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios:
     runs-on: macos-15
@@ -19,7 +23,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.x'
-          cache: false
+          cache: true
       - name: Prepare Xcode builds
         run: |
           xcodebuild -version
@@ -61,7 +65,8 @@ jobs:
           fixture="$RUNNER_TEMP/lindrop-ios-fixture"
           mkdir -p "$fixture"
           cp ios/Tests/fixture.go.txt ios_ci_darwin_test.go
-          go test -mod=vendor -c -o "$fixture/fixture.test" .
+          read -r -a core <<< "$(go list -mod=vendor -f '{{range .GoFiles}}{{.}} {{end}}{{range .CgoFiles}}{{.}} {{end}}' .)"
+          go test -mod=vendor -c -o "$fixture/fixture.test" "${core[@]}" ios_ci_darwin_test.go
           rm ios_ci_darwin_test.go
           LINDROP_IOS_FIXTURE_DIR="$fixture" "$fixture/fixture.test" -test.run '^TestIOSFixture$' > "$fixture.log" 2>&1 &
           fixture_pid=$!
