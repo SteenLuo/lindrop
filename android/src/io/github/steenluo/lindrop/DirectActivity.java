@@ -158,19 +158,11 @@ public final class DirectActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         feedback = text("", 13, MUTED);
         root.addView(feedback);
-        LinearLayout composer = line();
-        choose = button("＋ 文件", false, v -> pickFiles());
-        input = new EditText(this);
-        input.setHint("输入消息");
-        input.setMaxLines(4);
-        input.setTextSize(15);
-        input.setPadding(dp(12), dp(7), dp(9), dp(7));
-        input.setBackground(round(PAPER, 11));
-        send = button("发送", true, v -> sendText());
-        composer.addView(choose);
-        composer.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
-        composer.addView(send);
-        root.addView(composer);
+        MessageComposer composer = new MessageComposer(this, v -> pickFiles(), v -> sendText());
+        choose = composer.files;
+        input = composer.input;
+        send = composer.send;
+        root.addView(composer, new LinearLayout.LayoutParams(-1, -2));
         enableActions();
         render();
     }

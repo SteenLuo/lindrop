@@ -195,21 +195,11 @@ public final class MainActivity extends Activity {
         progress.setMax(1000);
         root.addView(progress, new LinearLayout.LayoutParams(-1, dp(5)));
         progress.setVisibility(View.GONE);
-        LinearLayout input = line();
-        attach = button("＋ 文件", false, v -> chooseFiles());
-        composer = new EditText(this);
-        composer.setSingleLine(false);
-        composer.setMinLines(1);
-        composer.setMaxLines(4);
-        composer.setTextSize(15);
-        composer.setHint("输入消息");
-        composer.setPadding(dp(12), dp(8), dp(8), dp(8));
-        composer.setBackground(pill(WHITE, 12));
-        send = button("发送", true, v -> sendText());
-        input.addView(attach);
-        input.addView(composer, new LinearLayout.LayoutParams(0, -2, 1));
-        input.addView(send);
-        root.addView(input);
+        MessageComposer input = new MessageComposer(this, v -> chooseFiles(), v -> sendText());
+        attach = input.files;
+        composer = input.input;
+        send = input.send;
+        root.addView(input, new LinearLayout.LayoutParams(-1, -2));
         renderMessages();
         enable();
     }

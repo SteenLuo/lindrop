@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http/httptest"
 	"testing"
 )
@@ -89,6 +90,21 @@ func TestRelayedAddressPromotesDirectLink(t *testing.T) {
 	c := isolatedTransferNode(t, "端点 C")
 	connect(t, a, b)
 	connect(t, b, c)
+	// An older C omits the IP from its route frames. B can still share the
+	// address it learned in the handshake. A has stale saved and seen IPs.
+	b.mu.Lock()
+	b.links[c.id].routes = []Route{{ID: c.id, Name: c.name(), Path: []string{c.id}}}
+	b.mu.Unlock()
+	unused, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := unused.Addr().String()
+	unused.Close()
+	a.mu.Lock()
+	a.cfg.Peers[c.id] = Peer{ID: c.id, Name: c.name(), Addr: stale}
+	a.nearby[c.id] = Peer{ID: c.id, Name: c.name(), Addr: stale}
+	a.mu.Unlock()
 	a.wg.Add(1)
 	go a.background()
 	b.announce()

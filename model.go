@@ -348,9 +348,15 @@ func (n *Node) routesLocked() map[string]Route {
 				continue
 			}
 			p := append([]string{n.id}, r.Path...)
+			address := r.Addr
+			if address == "" && len(r.Path) == 1 && r.ID == l.peer.ID {
+				// Older peers already announce their address during the
+				// handshake, even when their route frames omit it.
+				address = l.peer.Addr
+			}
 			old, ok := out[r.ID]
-			if !ok || len(p) < len(old.Path) {
-				out[r.ID] = Route{ID: r.ID, Name: r.Name, Path: p, Addr: r.Addr}
+			if !ok || len(p) < len(old.Path) || (len(p) == len(old.Path) && old.Addr == "" && address != "") {
+				out[r.ID] = Route{ID: r.ID, Name: r.Name, Path: p, Addr: address}
 			}
 		}
 		if old, ok := out[l.peer.ID]; !ok || len(old.Path) > 2 {

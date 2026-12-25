@@ -208,7 +208,7 @@ func (n *Node) background() {
 			// Broadcast discovery can stop at a router. An existing route
 			// can advertise a LAN address to try instead of forwarding data.
 			for id, route := range n.routesLocked() {
-				if len(route.Path) > 2 && len(id) == 32 && peers[id].Addr == "" && isDirectCandidate(route.Addr, n.addr) {
+				if len(route.Path) > 2 && len(id) == 32 && peers[id].ID == "" {
 					peers[id] = Peer{ID: id, Name: route.Name, Addr: route.Addr}
 				}
 			}
@@ -314,7 +314,12 @@ func (n *Node) observeBeacon(raw []byte, remote net.IP) bool {
 }
 func (n *Node) connectNearby(p Peer) {
 	n.mu.Lock()
-	if p.ID == n.id || n.links[p.ID] != nil || n.connecting[p.ID] || p.Addr == "" {
+	if p.ID == n.id || n.links[p.ID] != nil || n.connecting[p.ID] {
+		n.mu.Unlock()
+		return
+	}
+	addresses := n.directAddressesLocked(p)
+	if len(addresses) == 0 {
 		n.mu.Unlock()
 		return
 	}
@@ -322,13 +327,49 @@ func (n *Node) connectNearby(p Peer) {
 	n.mu.Unlock()
 	go func() {
 		defer func() { n.mu.Lock(); delete(n.connecting, p.ID); n.mu.Unlock() }()
-		select {
-		case <-n.stop:
-			return
-		default:
+		for _, addr := range addresses {
+			select {
+			case <-n.stop:
+				return
+			default:
+			}
+			n.mu.Lock()
+			connected := n.links[p.ID] != nil
+			n.mu.Unlock()
+			if connected || n.dialExpected(addr, "", p.ID) == nil {
+				return
+			}
 		}
-		_ = n.dialExpected(p.Addr, "", p.ID)
 	}()
+}
+
+func (n *Node) directAddressesLocked(p Peer) []string {
+	// A recently advertised address can supersede a stored address after a
+	// restart. Keep both so neither an unreachable route nor stale discovery
+	// can permanently mask a reachable endpoint.
+	var announced []string
+	for _, link := range n.links {
+		for _, route := range link.routes {
+			if route.ID == p.ID && len(route.Path) >= 2 && len(route.Path) <= 6 &&
+				route.Path[0] == link.peer.ID && route.Path[len(route.Path)-1] == p.ID &&
+				!contains(route.Path, n.id) && isDirectCandidate(route.Addr, n.addr) {
+				announced = append(announced, route.Addr)
+			}
+		}
+	}
+	sort.Strings(announced)
+	options := append(announced, n.nearby[p.ID].Addr, n.cfg.Peers[p.ID].Addr, p.Addr)
+	const maxOptions = 8
+	addresses := make([]string, 0, maxOptions)
+	for _, addr := range options {
+		if !contains(addresses, addr) && isDirectCandidate(addr, n.addr) {
+			addresses = append(addresses, addr)
+			if len(addresses) == maxOptions {
+				break
+			}
+		}
+	}
+	return addresses
 }
 
 func (n *Node) pairWeb(w http.ResponseWriter, r *http.Request) {

@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Go,
     [Parameter(Mandatory)][string]$Ndk,
     [string]$KeyAlias = 'lindrop',
-    [string]$Output = (Join-Path $PSScriptRoot 'build/LinDrop-Android-1.1.0.apk')
+    [string]$Output = (Join-Path $PSScriptRoot 'build/LinDrop-Android-1.1.1.apk')
 )
 $ErrorActionPreference = 'Stop'
 if (!$env:LINDROP_ANDROID_STORE_PASSWORD) { throw 'Set LINDROP_ANDROID_STORE_PASSWORD for apksigner.' }
