@@ -149,7 +149,12 @@ final class Transfers {
 
     static void download(LanClient client, String id, OutputStream out, long expected, boolean archive, Progress progress)
             throws Exception {
-        HttpURLConnection c = client.request("/api/download?inbox=" + LanClient.query(id), null, false);
+        downloadPath(client, "/api/download?inbox=" + LanClient.query(id), out, expected, archive, progress);
+    }
+
+    static void downloadPath(LanClient client, String path, OutputStream out, long expected, boolean archive, Progress progress)
+            throws Exception {
+        HttpURLConnection c = client.request(path, null, false);
         try {
             LanClient.requireSuccess(c);
             String type = c.getHeaderField("Content-Type");

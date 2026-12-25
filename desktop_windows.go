@@ -590,6 +590,12 @@ func mainProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 		}
 		refreshGUI()
 		return 0
+	case 0x7b:
+		if w == guiControls[111] {
+			p := point{int32(int16(l)), int32(int16(l >> 16))}
+			deviceContextMenu(p, p.X == -1 && p.Y == -1)
+			return 0
+		}
 	case 0x138, 0x133:
 		call(gdi.NewProc("SetTextColor"), w, ink)
 		call(gdi.NewProc("SetBkColor"), w, paper)

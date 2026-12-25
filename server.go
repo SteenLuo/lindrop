@@ -205,12 +205,26 @@ func (n *Node) background() {
 			for id, p := range n.nearby {
 				peers[id] = p
 			}
+			// Broadcast discovery can stop at a router. An existing route
+			// can advertise a LAN address to try instead of forwarding data.
+			for id, route := range n.routesLocked() {
+				if len(route.Path) > 2 && len(id) == 32 && peers[id].Addr == "" && isDirectCandidate(route.Addr, n.addr) {
+					peers[id] = Peer{ID: id, Name: route.Name, Addr: route.Addr}
+				}
+			}
 			n.mu.Unlock()
 			for _, p := range peers {
 				n.connectNearby(p)
 			}
 		}
 	}
+}
+
+func isDirectCandidate(address, local string) bool {
+	host, _, e := net.SplitHostPort(address)
+	self, _, _ := net.SplitHostPort(local)
+	ip := net.ParseIP(host)
+	return e == nil && ip != nil && ip.To4() != nil && (ip.IsPrivate() || ip.IsLoopback() && net.ParseIP(self).IsLoopback()) && privateAddr(address)
 }
 
 type beacon struct {
@@ -233,6 +247,10 @@ func (n *Node) discover(ip string) {
 		send := func() {
 			raw, _ := json.Marshal(beacon{"linnode-1", n.id, n.name(), n.addr})
 			conn.WriteToUDP(raw, &net.UDPAddr{IP: net.IPv4bcast, Port: 47766})
+			if n.discoveryBroadcast != nil {
+				conn.WriteToUDP(raw, &net.UDPAddr{IP: n.discoveryBroadcast, Port: 47766})
+				return
+			}
 			ifaces, _ := net.Interfaces()
 			for _, it := range ifaces {
 				if it.Flags&net.FlagUp == 0 {
@@ -373,6 +391,9 @@ func (n *Node) snapshot(admin bool, c WebClient) map[string]interface{} {
 		if !admin && t.Client != c.ID && t.Target != sid {
 			continue
 		}
+		if (admin && (t.ChatHidden || n.cfg.HiddenDevices[conversationPeer(*t, n.id)])) || (!admin && t.WebHidden) {
+			continue
+		}
 		copyT := *t
 		copyT.Media = taskMediaKind(*t)
 		copyT.Files = nil
@@ -487,7 +508,34 @@ func (n *Node) webAPI(w http.ResponseWriter, r *http.Request, admin bool, c WebC
 		}
 		jsonOut(w, map[string]string{"text": s})
 	case "/api/state":
+		if r.URL.Query().Get("window") == "1" {
+			jsonOut(w, n.mobileHistory(admin, c, r.URL.Query().Get("peer"), "", true))
+			return
+		}
 		jsonOut(w, n.snapshot(admin, c))
+	case "/api/history":
+		jsonOut(w, n.mobileHistory(admin, c, r.URL.Query().Get("peer"), r.URL.Query().Get("before"), false))
+	case "/api/history/clear":
+		var v struct{ Peer string }
+		if r.Method != "POST" {
+			apiError(w, 405, "请提交请求")
+			return
+		}
+		if !input(w, r, &v) {
+			return
+		}
+		count, e := n.clearChat(v.Peer, admin, c)
+		if e != nil {
+			apiError(w, 400, e)
+			return
+		}
+		jsonOut(w, map[string]int{"cleared": count})
+	case "/api/admin-saved":
+		if !admin || r.Method != "GET" {
+			apiError(w, 403, "仅本机客户端可保存")
+			return
+		}
+		n.serveSavedTask(w, r)
 	case "/api/devices":
 		jsonOut(w, n.devices())
 	case "/api/shares":

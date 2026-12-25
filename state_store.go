@@ -202,6 +202,9 @@ func (s *stateStore) load() (Config, error) {
 }
 
 func (s *stateStore) save(settings, history []byte) error {
+	if bytes.Equal(s.settingsRaw, settings) && bytes.Equal(s.historyRaw, history) && !s.legacy {
+		return nil
+	}
 	d, err := decodeSettings(settings)
 	if err != nil {
 		return err

@@ -2,8 +2,10 @@ param(
     [Parameter(Mandatory)][string]$Sdk,
     [Parameter(Mandatory)][string]$Java,
     [Parameter(Mandatory)][string]$Keystore,
+    [Parameter(Mandatory)][string]$Go,
+    [Parameter(Mandatory)][string]$Ndk,
     [string]$KeyAlias = 'lindrop',
-    [string]$Output = (Join-Path $PSScriptRoot 'build/LinDrop-Android-1.0.0.apk')
+    [string]$Output = (Join-Path $PSScriptRoot 'build/LinDrop-Android-1.1.0.apk')
 )
 $ErrorActionPreference = 'Stop'
 if (!$env:LINDROP_ANDROID_STORE_PASSWORD) { throw 'Set LINDROP_ANDROID_STORE_PASSWORD for apksigner.' }
@@ -45,14 +47,39 @@ try {
     $signed = Join-Path $stage.FullName 'signed.apk'
     $code = Join-Path $stage.FullName 'classes.jar'
     $manifest = Join-Path $stage.FullName 'AndroidManifest.xml'
-    $source = @(Get-ChildItem -File -Recurse (Join-Path $stage.FullName 'src') -Filter '*.java' | ForEach-Object FullName)
+    $javaSource = Join-Path $stage.FullName 'src'
     $env:JAVA_HOME = $Java
     Invoke-BuildCommand (Join-Path $tools 'aapt2.exe') @('compile', '--dir', (Join-Path $stage.FullName 'res'), '-o', $resources)
-    Invoke-BuildCommand (Join-Path $tools 'aapt2.exe') @('link', '-I', $android, '--manifest', $manifest, '-A', (Join-Path $stage.FullName 'assets'), '-o', $unsigned, $resources)
+    Invoke-BuildCommand (Join-Path $tools 'aapt2.exe') @('link', '-I', $android, '--manifest', $manifest, '-A', (Join-Path $stage.FullName 'assets'), '--java', $javaSource, '-o', $unsigned, $resources)
+    $source = @(Get-ChildItem -File -Recurse $javaSource -Filter '*.java' | ForEach-Object FullName)
     Invoke-BuildCommand $javac (@('-encoding', 'UTF-8', '--release', '8', '-classpath', "$android;$zxing", '-d', $classes.FullName) + $source)
     Invoke-BuildCommand $jar @('cf', $code, '-C', $classes.FullName, '.')
     Invoke-BuildCommand (Join-Path $tools 'd8.bat') @('--release', '--lib', $android, '--min-api', '29', '--output', $dex.FullName, $code, $zxing)
     Invoke-BuildCommand $jar @('uf', $unsigned, '-C', $dex.FullName, 'classes.dex')
+    $root = Split-Path -Parent $PSScriptRoot
+    $clang = (Resolve-Path -LiteralPath (Join-Path $Ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe')).Path
+    $abis = @(
+        @{ Abi='arm64-v8a'; Arch='arm64'; Target='aarch64-linux-android29' },
+        @{ Abi='x86_64'; Arch='amd64'; Target='x86_64-linux-android29' },
+        @{ Abi='armeabi-v7a'; Arch='arm'; Target='armv7a-linux-androideabi29' }
+    )
+    Push-Location -LiteralPath $root
+    try {
+        $env:GOOS = 'android'
+        $env:CGO_ENABLED = '1'
+        $env:GOARM = '7'
+        foreach ($platform in $abis) {
+            $dest = New-Item -ItemType Directory -Force (Join-Path $stage.FullName ('lib/' + $platform.Abi))
+            $env:GOARCH = $platform.Arch
+            $env:CC = '"' + $clang + '" --target=' + $platform.Target
+            Invoke-BuildCommand $Go @('build', '-mod=vendor', '-trimpath', '-buildvcs=false', '-buildmode=c-shared',
+                '-ldflags', '-s -w -extldflags=-Wl,-z,max-page-size=16384', '-o', (Join-Path $dest.FullName 'liblindrop.so'), '.')
+            Invoke-BuildCommand $jar @('uf', $unsigned, '-C', $stage.FullName, ('lib/' + $platform.Abi + '/liblindrop.so'))
+        }
+    } finally {
+        Pop-Location
+        Remove-Item Env:GOOS,Env:GOARCH,Env:CGO_ENABLED,Env:GOARM,Env:CC -ErrorAction SilentlyContinue
+    }
     Invoke-BuildCommand (Join-Path $tools 'zipalign.exe') @('-f', '4', $unsigned, $aligned)
     Invoke-BuildCommand (Join-Path $tools 'apksigner.bat') @('sign', '--ks', $Keystore, '--ks-key-alias', $KeyAlias, '--ks-pass', 'env:LINDROP_ANDROID_STORE_PASSWORD', '--v4-signing-enabled', 'false', '--out', $signed, $aligned)
     Invoke-BuildCommand (Join-Path $tools 'apksigner.bat') @('verify', '--verbose', '--print-certs', $signed)

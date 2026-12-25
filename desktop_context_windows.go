@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -110,6 +112,10 @@ func invokeContextMenuItem(index int) {
 	}
 	id, task := guiContextItems[index].ID, guiContextTask
 	closeThemedContextMenu(true)
+	if strings.HasPrefix(task, "device:") {
+		manageDeviceConversation(strings.TrimPrefix(task, "device:"), id)
+		return
+	}
 	if task != "" {
 		found := false
 		for i, t := range guiTasks {
@@ -124,6 +130,88 @@ func invokeContextMenuItem(index int) {
 		}
 	}
 	doCommand(id, 0)
+}
+
+const (
+	contextClearChat     = 1201
+	contextRemoveBrowser = 1202
+	contextOlderChats    = 1203
+	contextLatestChats   = 1204
+)
+
+func deviceContextMenu(at point, keyboard bool) {
+	h := guiControls[111]
+	index := int(int32(msg(h, 0x188, 0, 0)))
+	if !keyboard {
+		p := at
+		call(user.NewProc("ScreenToClient"), h, uintptr(unsafe.Pointer(&p)))
+		hit := msg(h, 0x1a9, 0, uintptr(uint16(p.X))|uintptr(uint16(p.Y))<<16)
+		if hit>>16 != 0 {
+			return
+		}
+		index = int(hit & 0xffff)
+	} else {
+		var row rect
+		if index >= 0 && int32(msg(h, 0x198, uintptr(index), uintptr(unsafe.Pointer(&row)))) != -1 {
+			at = point{row.L + int32(sc(24)), row.T + int32(sc(16))}
+			call(user.NewProc("ClientToScreen"), h, uintptr(unsafe.Pointer(&at)))
+		}
+	}
+	if index < 0 || index >= len(guiDevices) {
+		return
+	}
+	device := guiDevices[index]
+	items := []contextMenuItem{{contextClearChat, "清空此对话", ""}}
+	if guiSelected == device.ID && chatHistoryMore {
+		items = append(items, contextMenuItem{contextOlderChats, "查看更早的消息", ""})
+	}
+	if guiSelected == device.ID && chatHistoryBefore != "" {
+		items = append(items, contextMenuItem{contextLatestChats, "回到最新消息", ""})
+	}
+	if strings.HasPrefix(device.ID, "web:") {
+		items = append(items, contextMenuItem{contextRemoveBrowser, "移除此浏览器设备", ""})
+	}
+	showThemedContextMenu(guiMain, at, items, "device:"+device.ID)
+}
+
+func manageDeviceConversation(peer string, action int) {
+	var prompt string
+	switch action {
+	case contextOlderChats, contextLatestChats:
+		if guiSelected != peer {
+			return
+		}
+		chatHistoryBefore = ""
+		if action == contextOlderChats {
+			chatHistoryBefore = chatHistoryOldest
+		}
+		guiLastTasks = ""
+		refreshGUI()
+		scrollChatBottom()
+		return
+	case contextClearChat:
+		prompt = "清空此对话中的已完成和已拒绝记录？已保存的文件和未结束的任务会保留。"
+	case contextRemoveBrowser:
+		prompt = "从列表移除这个浏览器及其对话？此电脑登记的浏览器需要重新扫码。"
+	default:
+		return
+	}
+	yes := user.NewProc("MessageBoxW").Call
+	chosen, _, _ := yes(guiMain, uintptr(unsafe.Pointer(wp(prompt))), uintptr(unsafe.Pointer(wp("邻传"))), 0x124)
+	if chosen != 6 {
+		return
+	}
+	node := guiNode
+	work(func() error {
+		if action == contextRemoveBrowser {
+			return node.removeBrowserDevice(peer)
+		}
+		count, err := node.clearChat(peer, true, WebClient{})
+		if err == nil {
+			queue(func() { composerFeedback(fmt.Sprintf("已清空 %d 条记录", count)) })
+		}
+		return err
+	})
 }
 
 func contextMenuHit(x, y int) int {

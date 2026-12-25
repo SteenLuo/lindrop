@@ -25,6 +25,10 @@ var chatParts []chatTextPart
 var chatPartsCache = map[string][]chatTextPart{}
 var chatKeepAnchor string
 var chatLayoutWidth int
+var chatHistoryPeer, chatHistoryBefore, chatHistoryOldest string
+var chatHistoryMore bool
+
+const desktopHistorySize = 120
 
 type chatTextPart struct {
 	ID                          string
@@ -33,22 +37,6 @@ type chatTextPart struct {
 	TextLines                   []chatSelectableLine
 	First, Last, More, Expanded bool
 	Width                       int
-}
-
-// A pull is an incoming download, although the requester is stored as Sender.
-func conversationPeer(t Task, self string) string {
-	if t.Direction == "in" {
-		if t.Pull {
-			return t.Target
-		}
-		if t.Target == self {
-			return t.Sender
-		}
-	}
-	if t.Direction == "out" && t.Sender == self {
-		return t.Target
-	}
-	return ""
 }
 
 func conversationTasks(all []Task, self, peer string) []Task {
@@ -759,6 +747,31 @@ func toggleChatText() {
 
 func refreshChatList(all []Task) bool {
 	tasks := conversationTasks(all, guiNode.id, guiSelected)
+	if chatHistoryPeer != guiSelected {
+		chatHistoryPeer, chatHistoryBefore = guiSelected, ""
+	}
+	if chatHistoryBefore != "" {
+		end := -1
+		for i := range tasks {
+			if tasks[i].ID == chatHistoryBefore {
+				end = i
+				break
+			}
+		}
+		if end > 0 {
+			tasks = tasks[:end]
+		} else {
+			chatHistoryBefore = ""
+		}
+	}
+	chatHistoryMore = len(tasks) > desktopHistorySize
+	if chatHistoryMore {
+		tasks = tasks[len(tasks)-desktopHistorySize:]
+	}
+	chatHistoryOldest = ""
+	if len(tasks) > 0 {
+		chatHistoryOldest = tasks[0].ID
+	}
 	// Byte counts and sampled rates change continuously, but do not change
 	// geometry. Keep row caches, selection and pixel scroll position intact.
 	structure := make([]Task, len(tasks))
@@ -803,6 +816,19 @@ func refreshChatList(all []Task) bool {
 		selected = t.ID
 	}
 	changedDevice := chatLastDevice != guiSelected
+	visible := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		visible[task.ID] = true
+	}
+	for id := range chatTextCache {
+		if !visible[id] {
+			delete(chatTextCache, id)
+			delete(chatExpanded, id)
+		}
+	}
+	if changedDevice || len(chatPartsCache) > 2*desktopHistorySize || chatLayoutWidth != chatListWidth() {
+		chatPartsCache = map[string][]chatTextPart{}
+	}
 	guiTasks = nil
 	chatParts = nil
 	for _, t := range tasks {

@@ -43,6 +43,8 @@ type Meta struct {
 	Offset int64  `json:"offset"`
 }
 type Task struct {
+	ChatHidden   bool    `json:"chatHidden,omitempty"`
+	WebHidden    bool    `json:"webHidden,omitempty"`
 	HashAtFinish bool    `json:"hashAtFinish,omitempty"`
 	Media        string  `json:"media,omitempty"`
 	CreatedNS    int64   `json:"createdOrder,omitempty"`
@@ -90,6 +92,7 @@ type Config struct {
 	Peers         map[string]Peer      `json:"peers"`
 	Trust         map[string]bool      `json:"trust"`
 	Clients       map[string]WebClient `json:"clients"`
+	HiddenDevices map[string]bool      `json:"hiddenDevices,omitempty"`
 	Tasks         map[string]*Task     `json:"tasks,omitempty"`
 	Shares        map[string]*Share    `json:"shares,omitempty"`
 }
@@ -97,6 +100,7 @@ type Route struct {
 	ID   string   `json:"id"`
 	Name string   `json:"name"`
 	Path []string `json:"path"`
+	Addr string   `json:"addr,omitempty"`
 }
 type Device struct {
 	ID     string `json:"id"`
@@ -120,6 +124,7 @@ type Node struct {
 	cert                                            tls.Certificate
 	links                                           map[string]*Link
 	nearby                                          map[string]Peer
+	discoveryBroadcast                              net.IP
 	busy                                            map[string]bool
 	locks                                           map[string]*sync.Mutex
 	webSeen                                         map[string]time.Time
@@ -329,12 +334,12 @@ func (n *Node) Close() {
 	})
 }
 func (n *Node) routesLocked() map[string]Route {
-	out := map[string]Route{n.id: {ID: n.id, Name: n.cfg.Name, Path: []string{n.id}}}
+	out := map[string]Route{n.id: {ID: n.id, Name: n.cfg.Name, Path: []string{n.id}, Addr: n.addr}}
 	for key, seen := range n.webSeen {
 		if time.Since(seen) < 20*time.Second {
 			c := n.cfg.Clients[key]
 			id := "web:" + n.id + ":" + c.ID
-			out[id] = Route{id, c.Name, []string{n.id, id}}
+			out[id] = Route{ID: id, Name: c.Name, Path: []string{n.id, id}}
 		}
 	}
 	for _, l := range n.links {
@@ -345,11 +350,11 @@ func (n *Node) routesLocked() map[string]Route {
 			p := append([]string{n.id}, r.Path...)
 			old, ok := out[r.ID]
 			if !ok || len(p) < len(old.Path) {
-				out[r.ID] = Route{r.ID, r.Name, p}
+				out[r.ID] = Route{ID: r.ID, Name: r.Name, Path: p, Addr: r.Addr}
 			}
 		}
-		if _, ok := out[l.peer.ID]; !ok {
-			out[l.peer.ID] = Route{l.peer.ID, l.peer.Name, []string{n.id, l.peer.ID}}
+		if old, ok := out[l.peer.ID]; !ok || len(old.Path) > 2 {
+			out[l.peer.ID] = Route{ID: l.peer.ID, Name: l.peer.Name, Path: []string{n.id, l.peer.ID}, Addr: l.peer.Addr}
 		}
 	}
 	return out
@@ -395,6 +400,9 @@ func (n *Node) devices() []Device {
 	}
 	out := []Device{{ID: n.id, Name: n.cfg.Name + "（本机）", Online: true, Paired: true, Addr: n.addr}}
 	for _, v := range all {
+		if n.cfg.HiddenDevices[v.ID] {
+			continue
+		}
 		out = append(out, v)
 	}
 	sort.Slice(out[1:], func(i, j int) bool {

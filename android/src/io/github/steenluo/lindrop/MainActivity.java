@@ -62,7 +62,11 @@ public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final ExecutorService transfers = Executors.newSingleThreadExecutor();
-    private final Map<String, String> texts = new HashMap<>();
+    private final Map<String, String> texts = new java.util.LinkedHashMap<String, String>(96, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, String> entry) { return size() > 96; }
+    };
+    private final Map<String, Long> textRetries = new HashMap<>();
+    private final Map<String, TextView> visibleText = new HashMap<>();
     private final List<Device> devices = new ArrayList<>();
     private SharedPreferences prefs, jobs;
     private LinearLayout root, rows;
@@ -325,6 +329,7 @@ public final class MainActivity extends Activity {
         connection.setText(lastOnline);
         updateDevices(state.optJSONArray("devices"));
         renderMessages();
+        hydrateVisibleTexts();
         enable();
     }
 
@@ -386,6 +391,7 @@ public final class MainActivity extends Activity {
         int top = history.getScrollY();
         rendered = signature.toString();
         rows.removeAllViews();
+        visibleText.clear();
         if (visible.isEmpty()) {
             TextView empty = text(snapshot == null ? "连接电脑后即可收发文件" : "发一段文字，或传一份文件", 15, MUTED);
             empty.setGravity(Gravity.CENTER);
@@ -397,6 +403,18 @@ public final class MainActivity extends Activity {
             if (tail) history.scrollTo(0, Math.max(0, rows.getHeight() - history.getHeight()));
             else history.scrollTo(0, top);
         });
+    }
+
+    private void hydrateVisibleTexts() {
+        textRetries.keySet().retainAll(visibleText.keySet());
+        long now = SystemClock.elapsedRealtime();
+        int started = 0;
+        for (String id : visibleText.keySet()) {
+            if (!texts.containsKey(id) && textRetries.getOrDefault(id, 0L) <= now && started++ < 4) {
+                textRetries.put(id, now + 10000);
+                readText(id);
+            }
+        }
     }
 
     private void addMessage(JSONObject task) {
@@ -411,9 +429,9 @@ public final class MainActivity extends Activity {
         bubble.setBackground(pill(out ? OUTGOING : WHITE, 14));
         if ("text".equals(task.optString("kind"))) {
             String body = texts.get(id);
-            TextView value = text(body == null ? "点此查看文字" : body, 15, INK);
+            TextView value = text("rejected".equals(status) ? "文字未送达" : body == null ? "正在读取文字…" : body, 15, INK);
             value.setTextIsSelectable(body != null);
-            if (body == null) value.setOnClickListener(v -> readText(id));
+            if (!"rejected".equals(status)) visibleText.put(id, value);
             bubble.addView(value);
         } else {
             TextView filename = text(task.optString("title", "文件"), 15, INK);
@@ -447,12 +465,16 @@ public final class MainActivity extends Activity {
                 String value = current.json("/api/text?id=" + LanClient.query(id), null).getString("text");
                 runOnUiThread(() -> {
                     if (!isDestroyed() && client == current) {
-                        texts.put(id, value);
-                        renderMessages();
+                        TextView display = visibleText.get(id);
+                        if (display != null) {
+                            texts.put(id, value);
+                            display.setText(value);
+                            display.setTextIsSelectable(true);
+                        }
                     }
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> message(error));
+                // A pending transfer can become readable on a later refresh.
             }
         });
     }

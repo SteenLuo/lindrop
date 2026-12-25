@@ -1,22 +1,20 @@
 # 邻传 Android
 
-原生 Android 客户端，Android 10（API 29）及以上可以安装。电脑端使用邻传 0.7.16。两端在可互通的局域网内，电脑端打开后，手机可以扫码连接或填写电脑地址和六位码。
+Android 10 及以上可以安装。打开 App 后，设备列表会自动显示同一局域网内的邻传电脑和安卓客户端。电脑端建议用 0.7.17。若广播发现不到目标，可在「更多」里扫码或输入目标地址。目标设备和手机有直接路径时，发送无需其他电脑在线。
 
-[下载 Android APK](https://github.com/SteenLuo/lindrop/releases/tag/android-v1.0.0)
+[下载 Android APK](https://github.com/SteenLuo/lindrop/releases/tag/android-v1.1.0)
 
-- 连接电脑 A 后，选择 A 或 A 能连接的电脑作为收发对象。
-- 点「＋ 文件」从系统选择一份或多份文件。电脑确认接收后，App 分块上传。暂停后可对同一目标重新选择相同文件继续上传。发送前会读取文件以计算电脑端接口所需的校验值。
-- 点收到的文件卡片上的「保存到手机」，文件进入系统下载目录的「邻传」子目录。电脑发来的文件夹或多文件任务保存为 ZIP。下载中断后重新点保存。
-- 可以发文字、点开收到的文字并复制。发送和保存时请保持 App 在前台。
-
-App 使用与电脑网页一致的局域网接口。二维码相机权限只在扫码时申请，可以改用手动连接。电脑可以轮换作为入口，连接期间当前入口需要在线。
+- 安卓节点可在后台继续传输，停止入口在 App 的「更多」菜单和系统通知里。
+- 文字会在对话里自动显示。选文件可多选。手机收到文件后点「保存到下载」，可在系统下载目录的「邻传」子目录查看。电脑发来的文件夹或多文件任务导出为 ZIP。
+- 「更多」里可以清空当前聊天。已保存文件与未结束任务会保留。
+- 1.0.0 的入口凭证和聊天仍可从「旧版会话」进入。新的直连身份由 App 单独保存，聊天按设备之间的连接分别显示。
 
 ## 构建
 
-在 Windows 安装 JDK 17 或更新版、Android SDK Platform 35 和 Build Tools 35.0.0。用自己的签名密钥，口令通过环境变量 `LINDROP_ANDROID_STORE_PASSWORD` 提供：
+Windows 主机需要 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、NDK r28c 和 Go 1.25。编译时会从同一份 Go 源码构建 Android 原生节点。Windows 客户端仍可用原来的 Go 工具链构建。签名口令通过环境变量 `LINDROP_ANDROID_STORE_PASSWORD` 提供。
 
 ```powershell
-.\build.ps1 -Sdk C:\Android\Sdk -Java C:\Java\jdk -Keystore C:\Keys\lindrop.p12
+.\build.ps1 -Sdk C:\Android\Sdk -Java C:\Java\jdk -Ndk C:\Android\ndk -Go C:\Go\bin\go.exe -Keystore C:\Keys\lindrop.p12
 ```
 
-签名密钥中默认使用 `lindrop` 别名，可用 `-KeyAlias` 指定。脚本验证依赖文件和 APK 签名，输出到 `build/LinDrop-Android-1.0.0.apk`，可通过 `-Output` 调整。ZXing Core 3.5.3 用于离线扫码，授权随 APK 提供。发布更新需继续使用同一签名密钥。
+签名密钥中默认使用 `lindrop` 别名，可用 `-KeyAlias` 指定。输出默认为 `build/LinDrop-Android-1.1.0.apk`，可通过 `-Output` 调整。ZXing Core 3.5.3 用于离线扫码，授权随 APK 提供。后续 APK 更新使用同一签名密钥。

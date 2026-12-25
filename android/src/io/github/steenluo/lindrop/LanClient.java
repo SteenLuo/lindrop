@@ -21,10 +21,23 @@ final class LanClient {
     private static final Pattern COOKIE = Pattern.compile("linnode_client(?:_[a-f0-9]{32})?=[a-f0-9]{48}");
     final String origin;
     final String cookie;
+    private final String admin;
 
     LanClient(String origin, String cookie) {
+        this(origin, cookie, "");
+    }
+
+    private LanClient(String origin, String cookie, String admin) {
         this.origin = origin;
         this.cookie = cookie != null && COOKIE.matcher(cookie).matches() ? cookie : "";
+        this.admin = admin;
+    }
+
+    static LanClient local(String origin, String admin) {
+        if (!origin.matches("http://127\\.0\\.0\\.1:[0-9]+") || !admin.matches("[a-f0-9]{64}")) {
+            throw new IllegalArgumentException("本机节点地址无效");
+        }
+        return new LanClient(origin, "", admin);
     }
 
     static URI address(String value) throws IOException {
@@ -113,6 +126,7 @@ final class LanClient {
         c.setReadTimeout(20000);
         c.setRequestProperty("Accept-Encoding", "identity");
         if (!cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
+        if (!admin.isEmpty()) c.setRequestProperty("X-Admin-Key", admin);
         if (body != null) {
             try {
                 c.setRequestMethod("POST");
