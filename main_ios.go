@@ -5,7 +5,6 @@ import "C"
 import (
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,16 +75,14 @@ func LinDropDiscover(id, address *C.char) {
 	defer iosNode.Unlock()
 	if n := iosNode.n; n != nil {
 		addr := C.GoString(address)
-		host, _, err := net.SplitHostPort(addr)
-		if err != nil || !isDirectCandidate(addr, n.addr) {
+		if !isDirectCandidate(addr, n.addr) {
 			return
 		}
 		peerID := C.GoString(id)
 		// Bonjour supplies an address hint. The existing node handshake
 		// still has to authenticate the matching peer identity.
 		if len(peerID) == 32 && strings.Trim(peerID, "0123456789abcdef") == "" {
-			raw, _ := json.Marshal(beacon{"linnode-1", peerID, "iPhone", addr})
-			n.observeBeacon(raw, net.ParseIP(host))
+			n.connectNearby(Peer{ID: peerID, Addr: addr})
 		}
 	}
 }

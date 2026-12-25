@@ -79,11 +79,11 @@ private struct DeviceList: View {
         .sheet(item: $editor) { edit in
             if edit == .address {
                 EntrySheet(title: "连接设备", placeholder: "192.168.1.8:8776", initial: "", isAddress: true) {
-                    await model.connect($0)
+                    try await model.connect($0)
                 }
             } else {
                 EntrySheet(title: "设备名称", placeholder: "我的 iPhone", initial: model.localName, isAddress: false) {
-                    await model.rename($0)
+                    try await model.rename($0)
                 }
             }
         }
@@ -101,10 +101,11 @@ private struct EntrySheet: View {
     let placeholder: String
     let initial: String
     let isAddress: Bool
-    let save: (String) async -> Bool
+    let save: (String) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var value = ""
     @State private var submitting = false
+    @State private var failure: String?
 
     var body: some View {
         NavigationStack {
@@ -118,6 +119,9 @@ private struct EntrySheet: View {
                     Text("输入对方邻传客户端里显示的地址和端口。连接成功后，这台设备会出现在列表里。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                if let failure {
+                    Text(failure).font(.footnote).foregroundStyle(.red)
+                }
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -126,8 +130,11 @@ private struct EntrySheet: View {
                     Button(isAddress ? "连接" : "保存") {
                         submitting = true
                         Task {
-                            if await save(value.trimmingCharacters(in: .whitespacesAndNewlines)) { dismiss() }
-                            submitting = false
+                            defer { submitting = false }
+                            do {
+                                try await save(value.trimmingCharacters(in: .whitespacesAndNewlines))
+                                dismiss()
+                            } catch { failure = error.localizedDescription }
                         }
                     }
                     .disabled(submitting || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -200,10 +207,9 @@ private struct Conversation: View {
 
     private var composer: some View {
         let online = model.device(peer)?.online == true
-        return Grid(horizontalSpacing: 8) {
-            GridRow {
+        return ComposerRow {
                 Button { picking = true } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44)
+                    Image(systemName: "plus").frame(width: 44).frame(maxHeight: .infinity)
                 }
                 .buttonStyle(.plain)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -226,7 +232,7 @@ private struct Conversation: View {
                     }
                 } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.semibold)).foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44).frame(maxHeight: .infinity)
                         .background(accent, in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
@@ -234,12 +240,36 @@ private struct Conversation: View {
                 .opacity(online && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 0.48)
                 .accessibilityLabel("发送")
                 .accessibilityIdentifier("message-send")
-            }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(.bar)
         .overlay(alignment: .top) {
             if model.importing { ProgressView().progressViewStyle(.linear) }
+        }
+    }
+}
+
+private struct ComposerRow: Layout {
+    private let button: CGFloat = 44
+    private let gap: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 3 else { return .zero }
+        let width = proposal.width ?? 320
+        let fieldWidth = max(1, width - 2 * (button + gap))
+        let fieldHeight = subviews[1].sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil)).height
+        return CGSize(width: width, height: max(button, fieldHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let fieldWidth = max(1, bounds.width - 2 * (button + gap))
+        let widths = [button, fieldWidth, button]
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths) {
+            view.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + gap
         }
     }
 }

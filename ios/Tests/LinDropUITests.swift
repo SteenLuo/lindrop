@@ -18,7 +18,7 @@ final class LinDropUITests: XCTestCase {
 
         let peer = app.buttons["peer-LinDrop Fixture"]
         XCTAssertTrue(peer.waitForExistence(timeout: 20))
-        XCTAssertTrue(peer.staticTexts["直连"].exists)
+        XCTAssertTrue(peer.label.contains("直连") || peer.staticTexts["直连"].exists)
         peer.tap()
 
         let incoming = app.staticTexts["Message from desktop fixture"]

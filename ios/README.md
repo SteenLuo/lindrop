@@ -9,6 +9,8 @@ iPhone 和 iPad 需要 iOS 或 iPadOS 17 及以上。本版从 Windows 0.7.18 / 
 
 ## 在 Mac 构建
 
+使用带 `Native/iphoneos` 的 Xcode 工程包时，解压后可以直接打开 `LinDrop.xcodeproj` 进行真机签名。
+
 需要 Xcode 16 或更新版本、Go 1.25 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。在项目根目录执行：
 
 ```sh

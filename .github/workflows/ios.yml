@@ -40,6 +40,19 @@ jobs:
           name: LinDrop-iOS-device-build
           path: ${{ runner.temp }}/LinDrop-iOS-1.0.0-unsigned-app.zip
           if-no-files-found: error
+      - name: Store the Xcode project for device signing
+        run: |
+          kit="$RUNNER_TEMP/LinDrop-iOS-1.0.0-Xcode"
+          mkdir -p "$kit/Native"
+          cp -R ios/App ios/Tests ios/LinDrop.xcodeproj ios/Broadcast.entitlements "$kit/"
+          cp -R ios/Native/iphoneos "$kit/Native/"
+          cp ios/README.md "$kit/README.md"
+          ditto -c -k --keepParent "$kit" "$kit.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LinDrop-iOS-Xcode-kit
+          path: ${{ runner.temp }}/LinDrop-iOS-1.0.0-Xcode.zip
+          if-no-files-found: error
       - name: Boot iPhone simulator and verify direct transfer
         run: |
           set -euo pipefail

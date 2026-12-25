@@ -126,8 +126,10 @@ final class NodeModel: ObservableObject {
         try? await client?.text(id: message.id)
     }
 
-    func connect(_ address: String) async -> Bool {
-        await change { try await $0.dial(address, loopback: loopback) }
+    func connect(_ address: String) async throws {
+        guard let client else { throw NodeFailure(networkMessage) }
+        try await client.dial(address, loopback: loopback)
+        await refresh()
     }
 
     func send(_ text: String, to id: String) async -> Bool {
@@ -155,8 +157,10 @@ final class NodeModel: ObservableObject {
         _ = await change { try await $0.action(action, id: message.id) }
     }
 
-    func rename(_ name: String) async -> Bool {
-        await change { try await $0.rename(name) }
+    func rename(_ name: String) async throws {
+        guard let client else { throw NodeFailure(networkMessage) }
+        try await client.rename(name)
+        await refresh()
     }
 
     func clear(_ id: String) async {
